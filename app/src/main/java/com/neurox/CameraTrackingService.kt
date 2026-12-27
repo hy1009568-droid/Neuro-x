@@ -36,6 +36,9 @@ class CameraTrackingService : LifecycleService() {
     private var blinkFrames = 0
     private var blinkArmed = true
     private var lastBlink = 0L
+    private var lastEyeAction = 0L
+    private var previousLeftClosed = false
+    private var previousRightClosed = false
 
     override fun onCreate() {
         super.onCreate()
@@ -114,16 +117,24 @@ class CameraTrackingService : LifecycleService() {
             if (abs(dy) > .003f) filteredY += dy*.22f
         }
         NeuroAccessibilityService.updateCursor(filteredX, filteredY)
-        val closed = (face.leftEyeOpenProbability ?: 1f) < .30f && (face.rightEyeOpenProbability ?: 1f) < .30f
+        val leftClosed = (face.leftEyeOpenProbability ?: 1f) < blinkThreshold
+        val rightClosed = (face.rightEyeOpenProbability ?: 1f) < blinkThreshold
+        val closed = leftClosed && rightClosed
         val now = System.currentTimeMillis()
+        if (now - lastEyeAction > 500L) {
+            if (leftClosed && !rightClosed && !previousLeftClosed) {
+                NeuroAccessibilityService.performScroll(true); lastEyeAction = now
+            } else if (rightClosed && !leftClosed && !previousRightClosed) {
+                NeuroAccessibilityService.performScroll(false); lastEyeAction = now
+            }
+        }
+        previousLeftClosed = leftClosed; previousRightClosed = rightClosed
         if (closed && blinkArmed) {
             blinkFrames++
             if (blinkFrames >= 3) blinkArmed = false
         } else if (!closed && !blinkArmed) {
-            if (now-lastBlink > 900L) {
-                lastBlink = now
-                NeuroAccessibilityService.performGlobalClick()
-            }
+            lastBlink = now
+            NeuroAccessibilityService.registerBlink()
             blinkArmed = true; blinkFrames = 0
         } else if (!closed) blinkFrames = 0
     }
@@ -140,5 +151,6 @@ class CameraTrackingService : LifecycleService() {
         private const val CHANNEL_ID = "neurox_camera_tracking"
         private const val NOTIFICATION_ID = 2401
         @Volatile var sensitivity: Int = 100
+        @Volatile var blinkThreshold: Float = .30f
     }
 }
