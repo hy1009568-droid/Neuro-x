@@ -44,6 +44,9 @@ class MainActivity : ComponentActivity() {
     private var blinkArmed = true
     private var lastBlinkAt = 0L
     private var faceSeen = false
+    private var filteredX = 0.5f
+    private var filteredY = 0.5f
+    private var hasPosition = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -161,6 +164,7 @@ class MainActivity : ComponentActivity() {
         val face = faces.firstOrNull()
         if (face == null) {
             faceSeen = false
+            hasPosition = false
             runOnUiThread {
                 statusText.text = "FACE NOT DETECTED"
                 cursorView.invalidate()
@@ -168,10 +172,24 @@ class MainActivity : ComponentActivity() {
             return
         }
         faceSeen = true
-        val yaw = face.headEulerAngleY.coerceIn(-25f, 25f)
-        val pitch = face.headEulerAngleX.coerceIn(-20f, 20f)
-        val x = (.5f + yaw / 55f).coerceIn(.08f, .92f)
-        val y = (.5f + pitch / 45f).coerceIn(.12f, .88f)
+        val yaw = face.headEulerAngleY.coerceIn(-22f, 22f)
+        val pitch = face.headEulerAngleX.coerceIn(-18f, 18f)
+        // Front-camera horizontal direction is mirrored for natural cursor control.
+        val rawX = (.5f - yaw / 70f).coerceIn(.12f, .88f)
+        val rawY = (.5f + pitch / 58f).coerceIn(.15f, .85f)
+        if (!hasPosition) {
+            filteredX = rawX
+            filteredY = rawY
+            hasPosition = true
+        } else {
+            // Low-pass filtering suppresses frame-to-frame face landmark jitter.
+            val dx = rawX - filteredX
+            val dy = rawY - filteredY
+            if (abs(dx) > .008f) filteredX += dx * .16f
+            if (abs(dy) > .008f) filteredY += dy * .16f
+        }
+        val x = filteredX
+        val y = filteredY
 
         val left = face.leftEyeOpenProbability ?: 1f
         val right = face.rightEyeOpenProbability ?: 1f
@@ -221,8 +239,9 @@ private class CursorOverlay(context: android.content.Context) : View(context) {
     private var selectedUntil = 0L
 
     fun setPosition(x: Float, y: Float) {
-        px = x
-        py = y
+        // A second gentle visual filter keeps the drawn cursor calm between ML frames.
+        px += (x - px) * .42f
+        py += (y - py) * .42f
         postInvalidateOnAnimation()
     }
 
