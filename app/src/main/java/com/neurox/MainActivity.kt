@@ -283,11 +283,11 @@ class MainActivity : ComponentActivity() {
             if (gameMode) {
                 runOnUiThread {
                     val info = gamePanel.findViewWithTag<TextView>("game_info")
-                    info?.text = "Blink registered! Move cursor to TARGET. Score: $gameScore"
-                    cursorView.showSelection()
+                    info?.text = "Single blink ignored • double blink to select. Score: $gameScore"
                 }
+                NeuroAccessibilityService.registerBlink()
             } else {
-                runOnUiThread { cursorView.showSelection() }
+                // Single blinks are ignored; the service acts only on a deliberate double blink.
                 NeuroAccessibilityService.registerBlink()
             }
             blinkArmed = true; blinkClosedFrames = 0
