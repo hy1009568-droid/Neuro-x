@@ -41,6 +41,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var statusText: TextView
     private lateinit var sensitivityText: TextView
     private lateinit var gamePanel: LinearLayout
+    private lateinit var backgroundButton: Button
+    private var backgroundEnabled = false
     private lateinit var cameraExecutor: ExecutorService
     private var speechRecognizer: SpeechRecognizer? = null
     private var sensitivity = 100
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     sensitivity = progress + 50
+                    CameraTrackingService.sensitivity = sensitivity
                     sensitivityText.text = "SENSITIVITY  $sensitivity"
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -152,6 +155,21 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             statusText.text = "ENABLE NEURO X SERVICE IN ACCESSIBILITY SETTINGS"
         })
+        actions.addView(makeButton("BACKGROUND", 1f) {
+            if (!backgroundEnabled) {
+                val intent = Intent(this, CameraTrackingService::class.java)
+                ContextCompat.startForegroundService(this, intent)
+                backgroundEnabled = true
+                backgroundButton.text = "STOP BG"
+                statusText.text = "BACKGROUND TRACKING STARTED • NOTIFICATION ACTIVE"
+            } else {
+                stopService(Intent(this, CameraTrackingService::class.java))
+                backgroundEnabled = false
+                backgroundButton.text = "BACKGROUND"
+                statusText.text = "BACKGROUND TRACKING STOPPED"
+            }
+        })
+        backgroundButton = actions.getChildAt(actions.childCount - 1) as Button
         panel.addView(actions)
 
         val params = FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(14, 14, 14, 0) }
@@ -290,8 +308,8 @@ class MainActivity : ComponentActivity() {
             command.contains("resume") || command.contains("start") || command.contains("शुरू") -> { trackingPaused = false; statusText.text = "TRACKING RESUMED" }
             command.contains("game") || command.contains("गेम") -> { gameMode = true; gamePanel.visibility = View.VISIBLE; statusText.text = "GAME MODE" }
             command.contains("track") || command.contains("tracking") -> { gameMode = false; gamePanel.visibility = View.GONE; statusText.text = "TRACKING MODE" }
-            command.contains("increase") || command.contains("बढ़ा") -> { sensitivity = (sensitivity + 20).coerceAtMost(200); sensitivityText.text = "SENSITIVITY  $sensitivity"; statusText.text = "SENSITIVITY INCREASED" }
-            command.contains("decrease") || command.contains("कम") -> { sensitivity = (sensitivity - 20).coerceAtLeast(50); sensitivityText.text = "SENSITIVITY  $sensitivity"; statusText.text = "SENSITIVITY DECREASED" }
+            command.contains("increase") || command.contains("बढ़ा") -> { sensitivity = (sensitivity + 20).coerceAtMost(200); CameraTrackingService.sensitivity = sensitivity; sensitivityText.text = "SENSITIVITY  $sensitivity"; statusText.text = "SENSITIVITY INCREASED" }
+            command.contains("decrease") || command.contains("कम") -> { sensitivity = (sensitivity - 20).coerceAtLeast(50); CameraTrackingService.sensitivity = sensitivity; sensitivityText.text = "SENSITIVITY  $sensitivity"; statusText.text = "SENSITIVITY DECREASED" }
             else -> statusText.text = "NOT RECOGNIZED: $command"
         }
     }
