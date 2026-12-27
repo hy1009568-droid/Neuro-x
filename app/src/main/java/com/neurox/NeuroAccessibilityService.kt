@@ -9,6 +9,8 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -49,7 +51,30 @@ class NeuroAccessibilityService : AccessibilityService() {
     private fun click(x: Float, y: Float) {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 90))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 85))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
+
+    private fun doubleClick(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x, y) }
+        val builder = GestureDescription.Builder()
+        builder.addStroke(GestureDescription.StrokeDescription(path, 0, 75))
+        builder.addStroke(GestureDescription.StrokeDescription(path, 140, 75))
+        dispatchGesture(builder.build(), null, null)
+    }
+
+    private fun scroll(down: Boolean) {
+        val metrics = resources.displayMetrics
+        val x = metrics.widthPixels * .5f
+        val centerY = metrics.heightPixels * .5f
+        val distance = metrics.heightPixels * .28f
+        val path = Path().apply {
+            moveTo(x, if (down) centerY - distance else centerY + distance)
+            lineTo(x, if (down) centerY + distance else centerY - distance)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 320))
             .build()
         dispatchGesture(gesture, null, null)
     }
@@ -79,16 +104,50 @@ class NeuroAccessibilityService : AccessibilityService() {
             currentX = x; currentY = y
             instance?.let { service -> service.mainExecutor.execute { service.move(x, y) } }
         }
+        private val handler = Handler(Looper.getMainLooper())
+        private var pendingSingle: Runnable? = null
+        private var lastBlinkAt = 0L
+
+        fun registerBlink() {
+            val now = System.currentTimeMillis()
+            val service = instance ?: return
+            service.mainExecutor.execute {
+                val pending = pendingSingle
+                if (pending != null && now - lastBlinkAt <= 430L) {
+                    handler.removeCallbacks(pending)
+                    pendingSingle = null
+                    service.cursor?.select()
+                    val metrics = service.resources.displayMetrics
+                    service.doubleClick(currentX * metrics.widthPixels, currentY * metrics.heightPixels)
+                } else {
+                    lastBlinkAt = now
+                    val task = Runnable {
+                        val active = instance
+                        if (active != null) {
+                            val metrics = active.resources.displayMetrics
+                            active.cursor?.select()
+                            active.click(currentX * metrics.widthPixels, currentY * metrics.heightPixels)
+                        }
+                        pendingSingle = null
+                    }
+                    pendingSingle = task
+                    handler.postDelayed(task, 430L)
+                }
+            }
+        }
+
         fun performGlobalClick() {
             instance?.let { service ->
                 service.mainExecutor.execute {
                     val metrics = service.resources.displayMetrics
-                    val x = currentX * metrics.widthPixels
-                    val y = currentY * metrics.heightPixels
                     service.cursor?.select()
-                    service.click(x, y)
+                    service.click(currentX * metrics.widthPixels, currentY * metrics.heightPixels)
                 }
             }
+        }
+
+        fun performScroll(down: Boolean) {
+            instance?.let { service -> service.mainExecutor.execute { service.scroll(down) } }
         }
     }
 }
