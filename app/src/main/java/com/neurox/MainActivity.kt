@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding(12, 12, 12, 12); visibility = View.GONE
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xEE101D2D.toInt()); cornerRadius = 18f; setStroke(1, 0x8848DFFF)
+                setColor(0xEE101D2D.toInt()); cornerRadius = 18f; setStroke(1, 0x8848DFFF.toInt())
             }
         }
         val gameTitle = TextView(this).apply {
