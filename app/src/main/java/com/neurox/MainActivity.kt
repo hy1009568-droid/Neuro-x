@@ -52,6 +52,10 @@ class MainActivity : ComponentActivity() {
     private var blinkClosedFrames = 0
     private var blinkArmed = true
     private var lastBlinkAt = 0L
+    private var blinkThreshold = 30
+    private var lastEyeActionAt = 0L
+    private var previousLeftClosed = false
+    private var previousRightClosed = false
     private var filteredX = 0.5f
     private var filteredY = 0.5f
     private var hasPosition = false
@@ -129,6 +133,25 @@ class MainActivity : ComponentActivity() {
         }
         panel.addView(slider)
 
+        val blinkText = TextView(this).apply {
+            text = "BLINK TRIGGER  30"; setTextColor(0xFFB8C7D9.toInt()); textSize = 11f
+            setPadding(2, 10, 0, 0)
+        }
+        panel.addView(blinkText)
+        val blinkSlider = SeekBar(this).apply {
+            max = 70; progress = 20
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    blinkThreshold = progress + 10
+                    CameraTrackingService.blinkThreshold = blinkThreshold / 100f
+                    blinkText.text = "BLINK TRIGGER  $blinkThreshold"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        panel.addView(blinkSlider)
+
         gamePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding(12, 12, 12, 12); visibility = View.GONE
@@ -149,28 +172,30 @@ class MainActivity : ComponentActivity() {
         gamePanel.addView(gameTitle); gamePanel.addView(gameInfo); gamePanel.addView(target)
         panel.addView(gamePanel)
 
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        actions.addView(makeButton("VOICE", 1f) { requestVoice() })
-        actions.addView(makeButton("GLOBAL CURSOR", 1.5f) {
+        val actionsTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        actionsTop.addView(makeButton("VOICE", 1f) { requestVoice() })
+        actionsTop.addView(makeButton("GLOBAL CURSOR", 1f) {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             statusText.text = "ENABLE NEURO X SERVICE IN ACCESSIBILITY SETTINGS"
         })
-        actions.addView(makeButton("BACKGROUND", 1f) {
+        panel.addView(actionsTop)
+        val actionsBottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        backgroundButton = makeButton("BACKGROUND TRACKING", 1f) {
             if (!backgroundEnabled) {
                 val intent = Intent(this, CameraTrackingService::class.java)
                 ContextCompat.startForegroundService(this, intent)
                 backgroundEnabled = true
-                backgroundButton.text = "STOP BG"
+                backgroundButton.text = "STOP BACKGROUND"
                 statusText.text = "BACKGROUND TRACKING STARTED • NOTIFICATION ACTIVE"
             } else {
                 stopService(Intent(this, CameraTrackingService::class.java))
                 backgroundEnabled = false
-                backgroundButton.text = "BACKGROUND"
+                backgroundButton.text = "BACKGROUND TRACKING"
                 statusText.text = "BACKGROUND TRACKING STOPPED"
             }
-        })
-        backgroundButton = actions.getChildAt(actions.childCount - 1) as Button
-        panel.addView(actions)
+        }
+        actionsBottom.addView(backgroundButton)
+        panel.addView(actionsBottom)
 
         val params = FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(14, 14, 14, 0) }
         root.addView(panel, params)
@@ -187,7 +212,9 @@ class MainActivity : ComponentActivity() {
         Button(this).apply {
             text = label; textSize = 10f; isAllCaps = false
             setPadding(4, 2, 4, 2)
-            layoutParams = LinearLayout.LayoutParams(0, 44, weight).apply { setMargins(3, 3, 3, 3) }
+            layoutParams = LinearLayout.LayoutParams(0, 48, weight).apply { setMargins(7, 6, 7, 6) }
+            minHeight = 48
+            maxLines = 2
             setOnClickListener { action() }
         }
 
@@ -236,26 +263,32 @@ class MainActivity : ComponentActivity() {
         }
         val x = filteredX; val y = filteredY
         NeuroAccessibilityService.updateCursor(x, y)
-        val left = face.leftEyeOpenProbability ?: 1f
-        val right = face.rightEyeOpenProbability ?: 1f
-        val bothClosed = left < .30f && right < .30f
+        val leftClosed = (face.leftEyeOpenProbability ?: 1f) < (blinkThreshold / 100f)
+        val rightClosed = (face.rightEyeOpenProbability ?: 1f) < (blinkThreshold / 100f)
+        val bothClosed = leftClosed && rightClosed
         val now = System.currentTimeMillis()
+        if (now - lastEyeActionAt > 500L) {
+            if (leftClosed && !rightClosed && !previousLeftClosed) {
+                NeuroAccessibilityService.performScroll(true); lastEyeActionAt = now
+            } else if (rightClosed && !leftClosed && !previousRightClosed) {
+                NeuroAccessibilityService.performScroll(false); lastEyeActionAt = now
+            }
+        }
+        previousLeftClosed = leftClosed; previousRightClosed = rightClosed
         if (bothClosed && blinkArmed) {
             blinkClosedFrames++
             if (blinkClosedFrames >= 3) blinkArmed = false
         } else if (!bothClosed && !blinkArmed) {
-            if (now - lastBlinkAt > 900L) {
-                lastBlinkAt = now
-                if (gameMode) {
-                    runOnUiThread {
-                        val info = gamePanel.findViewWithTag<TextView>("game_info")
-                        info?.text = "Blink registered! Move cursor to TARGET. Score: $gameScore"
-                        cursorView.showSelection()
-                    }
-                } else {
-                    runOnUiThread { cursorView.showSelection() }
-                    NeuroAccessibilityService.performGlobalClick()
+            lastBlinkAt = now
+            if (gameMode) {
+                runOnUiThread {
+                    val info = gamePanel.findViewWithTag<TextView>("game_info")
+                    info?.text = "Blink registered! Move cursor to TARGET. Score: $gameScore"
+                    cursorView.showSelection()
                 }
+            } else {
+                runOnUiThread { cursorView.showSelection() }
+                NeuroAccessibilityService.registerBlink()
             }
             blinkArmed = true; blinkClosedFrames = 0
         } else if (!bothClosed) blinkClosedFrames = 0
