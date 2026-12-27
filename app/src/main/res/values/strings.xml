@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neuro_accessibility_description">Allows NEURO X to show a cursor over other apps and perform a blink-triggered tap when enabled by the user.</string>
+</resources>
