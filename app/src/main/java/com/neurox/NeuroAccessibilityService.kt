@@ -104,34 +104,21 @@ class NeuroAccessibilityService : AccessibilityService() {
             currentX = x; currentY = y
             instance?.let { service -> service.mainExecutor.execute { service.move(x, y) } }
         }
-        private val handler = Handler(Looper.getMainLooper())
-        private var pendingSingle: Runnable? = null
-        private var lastBlinkAt = 0L
+        private var firstBlinkAt = 0L
 
+        // A single blink never clicks. Require a second blink within the deliberate double-blink window.
         fun registerBlink() {
             val now = System.currentTimeMillis()
             val service = instance ?: return
             service.mainExecutor.execute {
-                val pending = pendingSingle
-                if (pending != null && now - lastBlinkAt <= 430L) {
-                    handler.removeCallbacks(pending)
-                    pendingSingle = null
+                val elapsed = now - firstBlinkAt
+                if (firstBlinkAt != 0L && elapsed in 140L..650L) {
+                    firstBlinkAt = 0L
                     service.cursor?.select()
                     val metrics = service.resources.displayMetrics
                     service.doubleClick(currentX * metrics.widthPixels, currentY * metrics.heightPixels)
                 } else {
-                    lastBlinkAt = now
-                    val task = Runnable {
-                        val active = instance
-                        if (active != null) {
-                            val metrics = active.resources.displayMetrics
-                            active.cursor?.select()
-                            active.click(currentX * metrics.widthPixels, currentY * metrics.heightPixels)
-                        }
-                        pendingSingle = null
-                    }
-                    pendingSingle = task
-                    handler.postDelayed(task, 430L)
+                    firstBlinkAt = now
                 }
             }
         }
